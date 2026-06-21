@@ -1,0 +1,57 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: vector-agent-cronjob
+  namespace: knowledge-transfer
+  labels:
+    app: vector-agent
+    component: cronjob
+spec:
+  schedule: "0 2 * * *"  # 2am UTC daily
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  startingDeadlineSeconds: 300
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            app: vector-agent
+            component: cronjob
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: vector-agent
+              image: ghcr.io/your-org/knowledge-transfer-bot/vector-agent:latest
+              imagePullPolicy: Always
+              env:
+                - name: MONGO_URI
+                  valueFrom:
+                    secretKeyRef:
+                      name: knowledge-transfer-secrets
+                      key: MONGO_URI
+                - name: ANTHROPIC_API_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: knowledge-transfer-secrets
+                      key: ANTHROPIC_API_KEY
+                - name: GIT_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: knowledge-transfer-secrets
+                      key: GIT_TOKEN
+                - name: KT_DIR
+                  valueFrom:
+                    secretKeyRef:
+                      name: knowledge-transfer-secrets
+                      key: KT_DIR
+              resources:
+                requests:
+                  cpu: 500m
+                  memory: 512Mi
+                  ephemeral-storage: 500Mi
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+                  ephemeral-storage: 2Gi

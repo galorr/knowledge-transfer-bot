@@ -1,0 +1,8 @@
+[tool.uv.workspace]
+members = [
+    "services/vector-agent",
+    "services/knowledge-transfer-mcp",
+]
+
+[tool.uv]
+dev-dependencies = []

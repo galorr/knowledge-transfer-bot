@@ -1,0 +1,140 @@
+name: 'CI/CD'
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches: ['main']
+
+concurrency:
+  group: '${{ github.workflow }}-${{ github.ref }}'
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  detect-changes:
+    runs-on: 'ubuntu-latest'
+    outputs:
+      knowledge-transfer-mcp: ${{ steps.filter.outputs.knowledge-transfer-mcp }}
+      vector-agent: ${{ steps.filter.outputs.vector-agent }}
+    steps:
+      - name: 'Checkout'
+        uses: actions/checkout@v4
+        with: { ref: '${{ github.event.pull_request.head.sha || github.sha }}' }
+      - name: 'Detect changed services'
+        uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            knowledge-transfer-mcp:
+              - 'services/knowledge-transfer-mcp/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+            vector-agent:
+              - 'services/vector-agent/**'
+              - 'skills/**'
+              - 'pyproject.toml'
+              - 'uv.lock'
+
+  release:
+    needs: detect-changes
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' &&
+       (needs.detect-changes.outputs.knowledge-transfer-mcp == 'true' ||
+        needs.detect-changes.outputs.vector-agent == 'true'))
+    runs-on: 'ubuntu-latest'
+    timeout-minutes: 10
+    permissions:
+      contents: 'write'
+      issues: 'write'
+      pull-requests: 'write'
+    steps:
+      - name: 'Checkout'
+        uses: actions/checkout@v4
+        with:
+          ref: '${{ github.sha }}'
+          fetch-depth: 0
+      - name: 'Setup Node.js'
+        uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: 'Release'
+        run: npx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  knowledge-transfer-mcp:
+    needs: [detect-changes, release]
+    if: >
+      always() &&
+      needs.detect-changes.result == 'success' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped') &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.detect-changes.outputs.knowledge-transfer-mcp == 'true')
+    runs-on: 'ubuntu-latest'
+    timeout-minutes: 20
+    permissions:
+      contents: 'read'
+      packages: 'write'
+    steps:
+      - name: 'Checkout'
+        uses: actions/checkout@v4
+        with: { ref: '${{ github.event.pull_request.head.sha || github.sha }}' }
+      - name: 'Setup Docker Buildx'
+        uses: docker/setup-buildx-action@v3
+      - name: 'Build'
+        run: docker build --target knowledge-transfer-mcp -t knowledge-transfer-mcp .
+      - name: 'Log in to GHCR'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 'Push to GHCR'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          IMAGE=ghcr.io/${{ github.repository }}/knowledge-transfer-mcp
+          docker tag knowledge-transfer-mcp $IMAGE:${{ github.sha }}
+          docker tag knowledge-transfer-mcp $IMAGE:latest
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
+      # Deploy step: customize for your infrastructure.
+      # See k8s/ directory for reference Kubernetes manifests.
+
+  vector-agent:
+    needs: [detect-changes, release]
+    if: >
+      always() &&
+      needs.detect-changes.result == 'success' &&
+      (needs.release.result == 'success' || needs.release.result == 'skipped') &&
+      (github.event_name == 'workflow_dispatch' ||
+       needs.detect-changes.outputs.vector-agent == 'true')
+    runs-on: 'ubuntu-latest'
+    timeout-minutes: 20
+    permissions:
+      contents: 'read'
+      packages: 'write'
+    steps:
+      - name: 'Checkout'
+        uses: actions/checkout@v4
+        with: { ref: '${{ github.event.pull_request.head.sha || github.sha }}' }
+      - name: 'Setup Docker Buildx'
+        uses: docker/setup-buildx-action@v3
+      - name: 'Build'
+        run: docker build --target vector-agent -t vector-agent .
+      - name: 'Log in to GHCR'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: 'Push to GHCR'
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          IMAGE=ghcr.io/${{ github.repository }}/vector-agent
+          docker tag vector-agent $IMAGE:${{ github.sha }}
+          docker tag vector-agent $IMAGE:latest
+          docker push $IMAGE:${{ github.sha }}
+          docker push $IMAGE:latest
+      # Deploy step: customize for your infrastructure.
+      # See k8s/ directory for reference Kubernetes manifests.

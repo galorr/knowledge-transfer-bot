@@ -1,0 +1,27 @@
+# Override for MongoDB Atlas Local — enables $vectorSearch support locally.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.atlas.yml up -d
+#
+# The atlas-local image includes mongot (vector search engine).
+# An init script at ./atlas-init/01-bootstrap.js creates the vector index
+# automatically on startup.
+#
+# Set VECTOR_SEARCH_MODE=atlas in the mcp service environment (or auto,
+# which will try Atlas first and fall back to brute-force on plain mongo:7).
+
+services:
+  mongodb:
+    image: mongodb/mongodb-atlas-local:latest
+    container_name: knowledge-transfer-mongodb-atlas
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./atlas-init:/docker-entrypoint-initdb.d
+      - mongodb_atlas_data:/data/db
+
+  knowledge-transfer-mcp:
+    environment:
+      VECTOR_SEARCH_MODE: "atlas"
+
+volumes:
+  mongodb_atlas_data:
+    driver: local
