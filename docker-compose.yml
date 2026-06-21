@@ -1,0 +1,41 @@
+services:
+  mongodb:
+    image: mongo:7
+    container_name: knowledge-transfer-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: user
+      MONGO_INITDB_ROOT_PASSWORD: password
+      MONGO_INITDB_DATABASE: knowledge_transfer_db
+    volumes:
+      - mongodb_data:/data/db
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  knowledge-transfer-mcp:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: knowledge-transfer-mcp
+    container_name: knowledge-transfer-mcp
+    ports:
+      - "8765:8765"
+    environment:
+      MONGO_URI: "mongodb://user:password@mongodb:27017/"
+      MONGO_DB_NAME: "knowledge_transfer_db"
+      EMBEDDING_MODEL: "all-MiniLM-L6-v2"
+      MAX_VECTORS_IN_MEMORY: "5000"
+      MAX_TOP_K: "50"
+      VECTOR_SEARCH_MODE: "auto"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    command: ["uv", "run", "python", "server.py", "--transport", "http", "--port", "8765"]
+
+volumes:
+  mongodb_data:
+    driver: local

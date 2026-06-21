@@ -1,0 +1,78 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: knowledge-transfer-mcp
+  namespace: knowledge-transfer
+  labels:
+    app: knowledge-transfer-mcp
+    component: mcp-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: knowledge-transfer-mcp
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: knowledge-transfer-mcp
+        component: mcp-server
+    spec:
+      containers:
+        - name: knowledge-transfer-mcp
+          image: ghcr.io/your-org/knowledge-transfer-bot/knowledge-transfer-mcp:latest
+          imagePullPolicy: Always
+          ports:
+            - name: mcp
+              containerPort: 8765
+              protocol: TCP
+          env:
+            - name: MONGO_URI
+              valueFrom:
+                secretKeyRef:
+                  name: knowledge-transfer-secrets
+                  key: MONGO_URI
+            - name: ANTHROPIC_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: knowledge-transfer-secrets
+                  key: ANTHROPIC_API_KEY
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            tcpSocket:
+              port: 8765
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 8765
+            initialDelaySeconds: 15
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: knowledge-transfer-mcp
+  namespace: knowledge-transfer
+  labels:
+    app: knowledge-transfer-mcp
+    component: mcp-server
+spec:
+  type: ClusterIP
+  selector:
+    app: knowledge-transfer-mcp
+  ports:
+    - name: mcp
+      port: 8765
+      targetPort: 8765
+      protocol: TCP
